@@ -4,6 +4,7 @@
 #include <SDL2/SDL_webOS.h>
 #include <appswitching-control-block/AcbAPI.h>
 #include <dlfcn.h>
+#include <unistd.h>
 #include <json-c/json.h>
 #include <luna-service2/lunaservice.h>
 #include <starfish-media-pipeline/StarfishMediaAPIs.h>
@@ -312,6 +313,31 @@ void ApplicationSdl::Teardown() {
   SbAudioSinkPrivate::TearDown();
 }
 
+namespace {
+
+// Test switches for non-4K panels above Full HD (LG StanbyME 2 QHD).  Touch
+// the file in the app directory, $HOME or /tmp (cleared on reboot):
+//   qhd_ui_off       keep the old 1920x1080 UI window
+//   qhd_video_1080p  map exported video rectangles to 1920x1080
+bool QhdFlagFileExists(const char* name) {
+  const char* home = std::getenv("HOME");
+  const std::string dirs[] = {
+      home && *home ? std::string(home) : std::string(),
+      "/media/developer/apps/usr/palm/applications/youtube.leanback.v4",
+      "/tmp"};
+  for (const std::string& dir : dirs) {
+    if (dir.empty()) continue;
+    const std::string path = dir + "/" + name;
+    if (access(path.c_str(), F_OK) == 0) {
+      SB_LOG(INFO) << "QHD switch found: " << path;
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 SbWindow ApplicationSdl::CreateWindow(const SbWindowOptions* options) {
   if (!sdl_initialized_ || SbWindowIsValid(window_)) {
     return kSbWindowInvalid;
@@ -357,8 +383,9 @@ SbWindow ApplicationSdl::CreateWindow(const SbWindowOptions* options) {
   const bool panel_is_4k = panel_width >= 3840 || panel_height >= 2160;
   SB_LOG(INFO) << "Panel resolution " << panel_width << "x" << panel_height
                << (panel_is_4k ? " (4K: UI clamped to 1080p)"
-                               : " (UI at native size)");
-  if (panel_is_4k && (width > 1920 || height > 1080)) {
+                               : " (UI at native size unless qhd_ui_off)");
+  const bool native_ui = !panel_is_4k && !QhdFlagFileExists("qhd_ui_off");
+  if (!native_ui && (width > 1920 || height > 1080)) {
     width = 1920;
     height = 1080;
   }
@@ -415,6 +442,8 @@ SbWindow ApplicationSdl::CreateWindow(const SbWindowOptions* options) {
   window_ = new SbWindowPrivate(sdl_window, info.info.wl.display,
                                 info.info.wl.egl_window, width, height,
                                 video_pixel_ratio);
+  video_logical_1080p_ = (width > 1920 || height > 1080) &&
+                         QhdFlagFileExists("qhd_video_1080p");
   return window_;
 }
 
@@ -557,10 +586,13 @@ void ApplicationSdl::AcceptFrame(SbPlayer,
   }
   ScopedLock lock(exported_geometry_mutex_);
   if (acb_id_) {
-    // The window only exceeds 1080p on non-4K panels whose compositor uses
-    // native panel coordinates, so the window size is the logical size.
-    const int logical_width = window_->width;
-    const int logical_height = window_->height;
+    // The window only exceeds 1080p on non-4K panels, whose compositor is
+    // expected to use native panel coordinates (qhd_video_1080p overrides).
+    const int logical_width =
+        video_logical_1080p_ ? std::min(window_->width, 1920) : window_->width;
+    const int logical_height = video_logical_1080p_
+                                   ? std::min(window_->height, 1080)
+                                   : window_->height;
     acb_window_ = {x * logical_width / window_->width,
                    y * logical_height / window_->height,
                    width * logical_width / window_->width,
@@ -582,10 +614,15 @@ void ApplicationSdl::AcceptFrame(SbPlayer,
   // On 4K panels the window is clamped to 1080p above, so it already uses
   // the logical coordinate space.  A window larger than 1080p only exists on
   // non-4K panels (e.g. 2560x1440) whose compositor uses native coordinates.
-  const int logical_width = window_->width;
-  const int logical_height = window_->height;
+  // qhd_video_1080p restores the 1080p mapping if that assumption is wrong.
+  const int logical_width =
+      video_logical_1080p_ ? std::min(window_->width, 1920) : window_->width;
+  const int logical_height = video_logical_1080p_
+                                 ? std::min(window_->height, 1080)
+                                 : window_->height;
   if (window_->width > logical_width &&
-      (x + width > logical_width || y + height > logical_height)) {
+      (video_logical_1080p_ || x + width > logical_width ||
+       y + height > logical_height)) {
     x = x * logical_width / window_->width;
     y = y * logical_height / window_->height;
     width = width * logical_width / window_->width;

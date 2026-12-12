@@ -76,6 +76,9 @@ class ApplicationSdl : public starboard::QueueApplication {
   bool acb_loaded_ = false;
   bool acb_paused_ = true;
   int acb_play_state_ = -1;
+  // Native-size UI on non-4K panels: scale exported video rectangles to a
+  // 1920x1080 compositor space (flag file qhd_video_1080p).
+  bool video_logical_1080p_ = false;
   SDL_Rect acb_window_{0, 0, 0, 0};
   SDL_Rect acb_applied_window_{0, 0, 0, 0};
   std::atomic<int> video_width_{0};
