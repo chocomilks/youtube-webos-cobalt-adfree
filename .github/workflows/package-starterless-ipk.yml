@@ -12,6 +12,11 @@ on:
         required: false
         default: ""
         type: string
+      qhd_flags:
+        description: QHD test flag files to bake in (qhd_video_1080p / qhd_ui_off, space separated)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -219,6 +224,7 @@ jobs:
           COBALT_RUNTIME_DIR: ${{ github.workspace }}/starterless-cobalt/lib
           WEBAPP_OUTPUT_DIR: ${{ github.workspace }}/webapp/output
           COBALT_PACKAGE_OUTPUT_DIR: ${{ github.workspace }}/output
+          QHD_FLAG_FILES: ${{ inputs.qhd_flags }}
         shell: bash
         run: |
           set -euo pipefail
@@ -263,7 +269,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           compression-level: 0
-          name: ipk-${{ steps.version.outputs.version }}-from-run-${{ inputs.cobalt_run_id }}
+          name: ipk-${{ steps.version.outputs.version }}-from-run-${{ inputs.cobalt_run_id }}${{ inputs.qhd_flags != '' && format('-{0}', inputs.qhd_flags) || '' }}
           path: |
             ${{ steps.package.outputs.package_path }}
             ${{ steps.package.outputs.package_path }}.sha256

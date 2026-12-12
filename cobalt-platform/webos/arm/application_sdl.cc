@@ -316,12 +316,28 @@ void ApplicationSdl::Teardown() {
 namespace {
 
 // Test switches for non-4K panels above Full HD (LG StanbyME 2 QHD).  Touch
-// the file in the app directory, $HOME or /tmp (cleared on reboot):
+// the file in the package directory (next to the cobalt binary; the
+// QHD_FLAG_FILES packaging variable bakes it into the IPK), $HOME or /tmp
+// (cleared on reboot):
 //   qhd_ui_off       keep the old 1920x1080 UI window
 //   qhd_video_1080p  map exported video rectangles to 1920x1080
+std::string ExecutableDirectory() {
+  char exe_path[4096];
+  const ssize_t length =
+      readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
+  if (length <= 0) {
+    return std::string();
+  }
+  exe_path[length] = '\0';
+  std::string dir(exe_path);
+  const size_t slash = dir.rfind('/');
+  return slash == std::string::npos ? std::string() : dir.substr(0, slash);
+}
+
 bool QhdFlagFileExists(const char* name) {
   const char* home = std::getenv("HOME");
   const std::string dirs[] = {
+      ExecutableDirectory(),
       home && *home ? std::string(home) : std::string(),
       "/media/developer/apps/usr/palm/applications/youtube.leanback.v4",
       "/tmp"};

@@ -139,6 +139,15 @@ mkdir -p "$package_root/storage"
 printf '%s\n' "Cobalt storage (cookies, sign-in) when HOME is not writable." \
   > "$package_root/storage/README.txt"
 
+# Optional QHD test switches baked into the package root (next to the cobalt
+# binary), e.g. QHD_FLAG_FILES=qhd_video_1080p.  See application_sdl.cc.
+for flag in ${QHD_FLAG_FILES:-}; do
+  case "$flag" in
+    qhd_ui_off|qhd_video_1080p) : > "$package_root/$flag" ;;
+    *) echo "Unknown QHD flag file: $flag" >&2; exit 2 ;;
+  esac
+done
+
 # Final guard on the exact package tree, not only the source/output directories.
 # Missing system font metadata makes Cobalt abort during Skia initialization.
 test -s "$package_root/content/system_fonts/fonts.xml"
