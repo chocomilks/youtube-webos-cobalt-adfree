@@ -346,10 +346,19 @@ SbWindow ApplicationSdl::CreateWindow(const SbWindowOptions* options) {
   }
 
   // Keep Cobalt's GLES/HTML UI at webOS' logical Full-HD application
-  // resolution.  Rendering the complete UI at the physical 4K panel size is
-  // needlessly expensive on TV SoCs; Starfish still decodes and presents the
-  // exported video layer at its native resolution.
-  if (width > 1920 || height > 1080) {
+  // resolution on 4K panels.  Rendering the complete UI at the physical 4K
+  // panel size is needlessly expensive on TV SoCs; Starfish still decodes and
+  // presents the exported video layer at its native resolution.
+  //
+  // Non-4K panels above Full HD (e.g. the 2560x1440 LG StanbyME 2) do not get
+  // a 1080p graphics plane: the compositor shows a 1920x1080 window 1:1, so
+  // the UI only covers the upper-left 3/4 of the screen.  Use the native
+  // panel size there instead.
+  const bool panel_is_4k = panel_width >= 3840 || panel_height >= 2160;
+  SB_LOG(INFO) << "Panel resolution " << panel_width << "x" << panel_height
+               << (panel_is_4k ? " (4K: UI clamped to 1080p)"
+                               : " (UI at native size)");
+  if (panel_is_4k && (width > 1920 || height > 1080)) {
     width = 1920;
     height = 1080;
   }
@@ -548,8 +557,10 @@ void ApplicationSdl::AcceptFrame(SbPlayer,
   }
   ScopedLock lock(exported_geometry_mutex_);
   if (acb_id_) {
-    const int logical_width = std::min(window_->width, 1920);
-    const int logical_height = std::min(window_->height, 1080);
+    // The window only exceeds 1080p on non-4K panels whose compositor uses
+    // native panel coordinates, so the window size is the logical size.
+    const int logical_width = window_->width;
+    const int logical_height = window_->height;
     acb_window_ = {x * logical_width / window_->width,
                    y * logical_height / window_->height,
                    width * logical_width / window_->width,
@@ -568,8 +579,11 @@ void ApplicationSdl::AcceptFrame(SbPlayer,
   // coordinate space even when SDL exposes the physical 3840x2160 panel.
   // Passing physical coordinates makes the compositor scale a second time and
   // displays only the upper-left quarter of the decoded image.
-  const int logical_width = std::min(window_->width, 1920);
-  const int logical_height = std::min(window_->height, 1080);
+  // On 4K panels the window is clamped to 1080p above, so it already uses
+  // the logical coordinate space.  A window larger than 1080p only exists on
+  // non-4K panels (e.g. 2560x1440) whose compositor uses native coordinates.
+  const int logical_width = window_->width;
+  const int logical_height = window_->height;
   if (window_->width > logical_width &&
       (x + width > logical_width || y + height > logical_height)) {
     x = x * logical_width / window_->width;
