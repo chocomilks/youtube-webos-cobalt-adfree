@@ -18,5 +18,6 @@
   "handlesRelaunch": true,
   "supportGIP": true,
   "nativeLifeCycleInterfaceVersion": 2,
-  "requiredMemory": 512
+  "requiredMemory": 512,
+  "supportTouchMode": "virtual"
 }
